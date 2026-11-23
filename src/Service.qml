@@ -46,8 +46,8 @@ Item {
   readonly property bool busy: backend.busy
   readonly property string busyCommand: backend.currentCommand
   readonly property int elapsed: running ? Model.elapsedSec(running.start, now) : 0
-  readonly property int beginningOfWeek: snapshot && snapshot.auth && snapshot.auth.user
-    ? Number(snapshot.auth.user.beginningOfWeek || 0) : 1
+  readonly property int beginningOfWeek: Model.effectiveWeekStart(String(root.opt("weekStart")),
+    snapshot && snapshot.auth && snapshot.auth.user ? snapshot.auth.user.beginningOfWeek : 1)
   readonly property var allEntries: Model.allEntries(snapshot, running)
   readonly property var todayStats: Model.rangeStats(allEntries, todayKey, todayKey, now)
   readonly property string weekStartKey: Model.weekStartKey(todayKey, beginningOfWeek)

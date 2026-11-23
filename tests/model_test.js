@@ -95,6 +95,10 @@ Deno.test("suggest modes", () => {
 Deno.test("ranges and weeks", () => {
   assertEquals(M.weekStartKey("2026-09-26", 1), "2026-09-21");
   assertEquals(M.weekStartKey("2026-09-26", 0), "2026-09-20");
+  assertEquals(M.effectiveWeekStart("sunday", 1), 0);
+  assertEquals(M.effectiveWeekStart("monday", 0), 1);
+  assertEquals(M.effectiveWeekStart("account", 0), 0);
+  assertEquals(M.effectiveWeekStart("account", undefined), 1);
   const w = M.rangeFor("week", "2026-09-26", "2026-09-26", 7, 1);
   assertEquals([w.from, w.to, w.label], ["2026-09-21", "2026-09-27", "This week"]);
   assertEquals(M.rangeFor("week", "2026-09-19", "2026-09-26", 7, 1).label, "Last week");

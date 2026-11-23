@@ -31,7 +31,8 @@
       "remindMinutes": 0,
       "workspaceId": "",
       "defaultView": "list",
-      "groupSimilar": true
+      "groupSimilar": true,
+      "weekStart": "account"
     },
     "schema": [
       {
@@ -113,6 +114,16 @@
         "key": "workspaceId",
         "type": "string",
         "label": "Workspace ID (empty = default)"
+      },
+      {
+        "key": "weekStart",
+        "type": "enum",
+        "label": "First day of week",
+        "options": [
+          "account",
+          "sunday",
+          "monday"
+        ]
       },
       {
         "key": "defaultView",

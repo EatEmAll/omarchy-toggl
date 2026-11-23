@@ -281,6 +281,20 @@ Flickable {
         }
       }
       SettingRow {
+        label: "First day of week"
+        hint: "Account follows your Toggl profile"
+        Ui.Dropdown {
+          width: Style.space(150)
+          showLabel: false
+          foreground: ctx.foreground
+          accent: ctx.accent
+          fontFamily: ctx.fontFamily
+          value: String(root.opt("weekStart"))
+          options: [{ value: "account", label: "Account" }, { value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]
+          onChanged: function(value) { root.save("weekStart", value) }
+        }
+      }
+      SettingRow {
         label: "Timer in bar"
         hint: "Right-click the pill while tracking to cycle"
         Ui.Dropdown {

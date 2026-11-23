@@ -20,6 +20,10 @@
   project (the panel shows them). Tests fail if a spawned command or
   notification references entry text.
 
+- New "First day of week" setting (`weekStart`: `account`, `sunday` or `monday`)
+  for the panel's week range, timesheet and week total; the default still
+  follows your Toggl profile.
+
 - Everything the shell reads from outside is now capped and time-limited:
   `state.json` / `ui.json` are read with `head -c` under `timeout` (the
   FileView only watches for changes), the CLI caps its result line (12 MB) and

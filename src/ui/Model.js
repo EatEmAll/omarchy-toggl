@@ -16,7 +16,8 @@ var DEFAULTS = {
   remindMinutes: 0,
   workspaceId: "",
   defaultView: "list",
-  groupSimilar: true
+  groupSimilar: true,
+  weekStart: "account"
 }
 
 var DAY_MS = 86400000
@@ -168,6 +169,15 @@ function weekStartKey(key, beginningOfWeek) {
   var dow = new Date(keyMs(key)).getDay()
   var back = (dow - (Number(beginningOfWeek) || 0) + 7) % 7
   return addDays(key, -back)
+}
+
+// First day of the week: the "weekStart" setting ("sunday" / "monday") wins,
+// anything else follows the Toggl account's beginning_of_week.
+function effectiveWeekStart(setting, accountValue) {
+  if (setting === "sunday") return 0
+  if (setting === "monday") return 1
+  var n = Number(accountValue)
+  return isFinite(n) && n >= 0 && n <= 6 ? n : 1
 }
 
 // Mirrors timeutil.parse_when (shared cases in tests/time_cases.json).

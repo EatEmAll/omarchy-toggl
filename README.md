@@ -228,6 +228,7 @@ Change settings in the panel (⚙) or with `omarchy bar set io.github.eatemall.t
 | `remindMinutes` | `0` | "not tracking" reminder (0 = off) |
 | `workspaceId` | *default* | Toggl workspace |
 | `defaultView` | `list` | `list`, `timesheet` or `calendar` |
+| `weekStart` | `account` | first day of the week: `account` (your Toggl profile), `sunday` or `monday` |
 | `groupSimilar` | `true` | collapse similar entries per day |
 
 ## API budget
