@@ -11,6 +11,7 @@ import "../Model.js" as Model
 Item {
   id: root
   property var ctx: null
+  WlCopy { id: copier }
   readonly property var svc: ctx ? ctx.svc : null
   readonly property var rows: ctx ? ctx.rows : []
   property int selectedIndex: -1
@@ -118,7 +119,7 @@ Item {
     else if (id === "expand") toggleGroup(row)
     else if (id === "edit") ctx.openEditor(row.entry)
     else if (id === "duplicate") svc.duplicate(row.entry.id)
-    else if (id === "copy") Util.execArgv(["wl-copy", "--", row.entry.description || ""])
+    else if (id === "copy") copier.copy(row.entry.description || "")
     else if (id === "delete") requestDelete(row)
   }
 

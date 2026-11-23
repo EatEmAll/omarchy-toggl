@@ -277,6 +277,10 @@ plugin stays within it:
   is always shown as plain text, never as rich text or HTML. Notification text is
   escaped, so shared-workspace data can't inject formatting or make the shell load
   remote images.
+- **Process arguments.** Command lines are readable by every local account
+  (`/proc/<pid>/cmdline`), so nothing private goes on one: the shell sends CLI
+  arguments and the token on stdin (`toggl.py --argv-stdin`), copies through
+  `wl-copy`'s stdin, and notifications carry only times and totals.
 - **Signing out.** `omarchy-toggl auth logout` removes the token and clears the cache.
 
 Like every Omarchy shell plugin, this runs unsandboxed inside `omarchy-shell`,

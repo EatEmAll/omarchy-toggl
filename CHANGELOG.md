@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Copying no longer puts the text on a command line. `wl-copy` stays alive to
+  serve the clipboard selection, so a time-entry description or error detail
+  passed as an argument stayed readable in `/proc/<pid>/cmdline` to other local
+  accounts. Copy from a text field, the row menu and "Copy details" now goes
+  through `components/WlCopy.qml`, which writes the text to `wl-copy`'s stdin
+  (capped at 64 KB). A test fails if `wl-copy` appears anywhere else.
+
+- The shell no longer passes CLI arguments on the command line either. Starting,
+  adding or editing an entry used to put its description and tag names in the
+  `python3 toggl.py …` arguments, readable in `/proc/<pid>/cmdline` while the
+  command ran. The shell now runs `toggl.py --argv-stdin` and writes the
+  arguments to its stdin as one JSON line (capped at 256 KB); the login token
+  follows on the next line as before. Notifications go out as
+  `omarchy-notification-send` arguments too, so they now carry only times and
+  totals: the idle notice and the totals notice no longer name the entry or
+  project (the panel shows them). Tests fail if a spawned command or
+  notification references entry text.
+
 - Everything the shell reads from outside is now capped and time-limited:
   `state.json` / `ui.json` are read with `head -c` under `timeout` (the
   FileView only watches for changes), the CLI caps its result line (12 MB) and

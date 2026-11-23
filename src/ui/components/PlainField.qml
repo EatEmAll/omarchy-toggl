@@ -53,7 +53,7 @@ FocusScope {
   function clear() { _edit(Logic.state("", 0)) }
   function copySelection() {
     if (root.password || !root.hasSelection) return
-    Util.execArgv(["wl-copy", "--", Logic.selectedText(_state())])
+    copier.copy(Logic.selectedText(_state()))
   }
   function paste() {
     if (pasteProc.running || !root.enabled) return
@@ -130,6 +130,8 @@ FocusScope {
 
   FontMetrics { id: fm; font: label.font }
   HoverHandler { id: hover; enabled: root.enabled }
+
+  WlCopy { id: copier }
 
   Process {
     id: pasteProc

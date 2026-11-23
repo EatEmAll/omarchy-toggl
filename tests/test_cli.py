@@ -46,6 +46,26 @@ class CliTests(unittest.TestCase):
         self.assertEqual(out["state"]["running"]["projectId"], 3)
         self.assertEqual(out["state"]["running"]["tags"], ["deep"])
 
+    def test_arguments_from_stdin(self):
+        """The shell passes arguments on stdin, keeping private text out of /proc/<pid>/cmdline."""
+        from unittest import mock
+        run(["sync", "--force"], self.engine)
+        line = json.dumps(["start", "--", "Résearch @stonks #deep"], ensure_ascii=False) + "\n"
+        stdin = io.TextIOWrapper(io.BytesIO(line.encode("utf-8")), encoding="utf-8")
+        with mock.patch("sys.stdin", stdin):
+            code, out = run(["--argv-stdin"], self.engine)
+        self.assertEqual(code, 0)
+        self.assertEqual(out["state"]["running"]["description"], "Résearch")
+        self.assertEqual(out["state"]["running"]["tags"], ["deep"])
+
+    def test_bad_stdin_arguments_are_refused(self):
+        from unittest import mock
+        for raw in (b"not json\n", b'{"a": 1}\n', b'["start", 3]\n', b"[" + b'"x",' * 70000 + b'"x"]\n'):
+            with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(raw))):
+                code, out = run(["--argv-stdin"], self.engine)
+            self.assertEqual(code, 2, raw[:40])
+            self.assertFalse(out["ok"])
+
     def test_usage_error_exit_code(self):
         run(["sync", "--force"], self.engine)
         code, out = run(["start", "x", "@nope"], self.engine)

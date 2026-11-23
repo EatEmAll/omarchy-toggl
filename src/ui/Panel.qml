@@ -473,6 +473,7 @@ Panel {
               fontFamily: root.fontFamily
               onAction: root.svc.dismissDropped()
             }
+            WlCopy { id: copier }
             Banner {
               width: parent.width
               visible: !!(root.svc && root.svc.lastError)
@@ -486,7 +487,7 @@ Panel {
               accent: root.accent
               fontFamily: root.fontFamily
               onAction: {
-                if (root.svc.lastError.details) Util.execArgv(["wl-copy", "--", root.svc.lastError.details])
+                if (root.svc.lastError.details) copier.copy(root.svc.lastError.details)
                 root.svc.lastError = null
               }
             }

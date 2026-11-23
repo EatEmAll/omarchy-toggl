@@ -29,6 +29,11 @@ EXIT = {"usage": 2, "auth": 3, "quota": 4, "net": 5, "rate": 4}
 # The shell reads this output whole; state.json is kept under 4 MB, so a
 # result line never legitimately comes near this.
 MAX_OUTPUT = 12 * 1024 * 1024
+# `toggl.py --argv-stdin` reads its arguments from stdin instead: the shell
+# sends them there because a command line is readable by every local account
+# through /proc/<pid>/cmdline, and descriptions and tag names are private.
+ARGV_STDIN = "--argv-stdin"
+MAX_STDIN_ARGV = 256 * 1024
 
 
 def _emit(payload: dict[str, Any], text: str | None, as_text: bool) -> None:
@@ -155,7 +160,27 @@ def _project_arg(value: str | None) -> tuple[bool, int | None]:
     return True, int(value)
 
 
+def _stdin_argv() -> list[str]:
+    """The arguments as one JSON list on the first line of stdin (bounded)."""
+    line = sys.stdin.buffer.readline(MAX_STDIN_ARGV + 1)
+    if len(line) > MAX_STDIN_ARGV:
+        raise ValueError("arguments too long")
+    try:
+        value = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("arguments on stdin are not a JSON list") from None
+    if not isinstance(value, list) or not all(isinstance(a, str) for a in value):
+        raise ValueError("arguments on stdin are not a JSON list of strings")
+    return value
+
+
 def main(argv: list[str] | None = None, engine: Engine | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv == [ARGV_STDIN]:
+        try:
+            argv = _stdin_argv()
+        except ValueError as exc:
+            return _fail("usage", str(exc), False)
     args = build_parser().parse_args(argv)
     as_text = args.text
     engine = engine or Engine()

@@ -106,7 +106,8 @@ BarWidget {
   function showTotals() {
     if (!svc) return
     var body = "Today " + Model.hms(svc.todayStats.total) + " · Week " + Model.hms(svc.weekStats.total)
-    var title = running ? ((running.description || "(no description)") + "  " + Model.hms(svc.elapsed)) : "Not tracking"
+    // Times only: notification text travels as process arguments (see svc.notify).
+    var title = running ? ("Tracking  " + Model.hms(svc.elapsed)) : "Not tracking"
     svc.notify("󱎫", title, body)
   }
 

@@ -30,7 +30,7 @@ Item {
       // Coalesce: a queued sync already covers this request.
       for (var i = 0; i < queue.length; i++) if (queue[i].args[0] === "sync") return
     }
-    queue = queue.concat([{ args: list, cb: cb || null, stdin: stdinText === undefined ? null : String(stdinText) }])
+    queue = queue.concat([{ args: list, cb: cb || null, stdin: stdinText === undefined ? null : String(stdinText), input: "" }])
     Qt.callLater(next)
   }
 
@@ -42,11 +42,17 @@ Item {
     collector.outDone = false
     collector.errDone = false
     collector.code = -1
-    proc.stdinEnabled = current.stdin !== null
+    // The arguments go to the CLI on stdin as one JSON line, never on the
+    // command line: /proc/<pid>/cmdline is readable by every local account and
+    // descriptions and tag names are private. A command's own input (the login
+    // token) follows on the next line; stdin is closed after that.
+    current.input = JSON.stringify(current.args) + "\n" + (current.stdin !== null ? current.stdin + "\n" : "")
+    current.stdin = null
+    proc.stdinEnabled = true
     // stdout and stderr each pass through `head -c`, so the shell never
     // buffers more than maxOut / maxErr bytes whatever the CLI prints.
-    proc.command = ["sh", "-c", '{ python3 "$0" "$@" 2>&1 1>&3 3>&- | head -c ' + (root.maxErr + 1) + ' >&2; } 3>&1 | head -c ' + (root.maxOut + 1),
-                    root.cliPath].concat(current.args)
+    proc.command = ["sh", "-c", '{ python3 "$0" --argv-stdin 2>&1 1>&3 3>&- | head -c ' + (root.maxErr + 1) + ' >&2; } 3>&1 | head -c ' + (root.maxOut + 1),
+                    root.cliPath]
     root.timedOut = false
     proc.running = true
     watchdog.restart()
@@ -116,10 +122,11 @@ Item {
       onStreamFinished: { collector.errDone = true; root.finish() }
     }
     onStarted: {
-      if (root.current && root.current.stdin !== null) {
-        write(root.current.stdin + "\n")
-        root.current.stdin = ""
+      if (root.current) {
+        write(root.current.input)
+        root.current.input = ""
       }
+      stdinEnabled = false
     }
     onExited: function(exitCode) {
       collector.code = exitCode

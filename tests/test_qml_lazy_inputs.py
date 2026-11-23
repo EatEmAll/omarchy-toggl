@@ -98,5 +98,74 @@ class BoundedShellReads(unittest.TestCase):
         self.assertEqual(readers, ["ui/Backend.qml", "ui/BoundedFile.qml", "ui/components/PlainField.qml"])
 
 
+class WlCopyWrites(unittest.TestCase):
+    def test_copied_text_never_goes_on_a_command_line(self):
+        """wl-copy outlives the copy to serve the selection, so text passed as an
+        argument would sit in /proc/<pid>/cmdline for other local accounts."""
+        offenders = [str(q.relative_to(UI.parent)) for q in UI.parent.rglob("*.qml")
+                     if "wl-copy" in q.read_text() and q.name != "WlCopy.qml"]
+        self.assertEqual(offenders, [], "copy through components/WlCopy.qml (stdin)")
+        helper = src("components/WlCopy.qml")
+        self.assertRegex(helper, r"write\(root\._text\)")
+        self.assertIn("stdinEnabled = false", helper)
+        self.assertIn("head -c", helper)
+
+
+class ArgvStaysPrivate(unittest.TestCase):
+    def test_cli_arguments_go_on_stdin(self):
+        """Descriptions and tag names reach the CLI on stdin, not as arguments
+        that any local account could read from /proc/<pid>/cmdline."""
+        backend = src("Backend.qml")
+        self.assertIn('python3 "$0" --argv-stdin', backend)
+        self.assertNotIn('"$@"', backend)
+        self.assertNotRegex(backend, r"root\.cliPath\]\.concat")
+        self.assertIn("JSON.stringify(current.args)", backend)
+        self.assertIn("stdinEnabled = false", backend)
+
+
+def calls(text, name):
+    """Argument text of every ``name(...)`` call (balanced parentheses)."""
+    out, i = [], 0
+    while (i := text.find(name + "(", i)) != -1:
+        depth, j = 0, i + len(name)
+        while j < len(text):
+            depth += {"(": 1, ")": -1}.get(text[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        out.append(text[i + len(name) + 1:j])
+        i = j
+    return out
+
+
+PRIVATE = re.compile(r"description|projectName|clientName|tag|token|details|text\b")
+
+
+class ProcessArgumentsStayPublic(unittest.TestCase):
+    """Anything on a command line is readable by every local account through
+    /proc/<pid>/cmdline, so no process gets entry text or secrets as arguments."""
+
+    def test_spawned_commands_carry_no_private_text(self):
+        for qml in UI.parent.rglob("*.qml"):
+            text = qml.read_text()
+            for name in ("execArgv", "execDetached"):
+                for args in calls(text, name):
+                    self.assertNotRegex(args, PRIVATE, f"{qml.name}: {name}({args})")
+
+    def test_notifications_carry_no_entry_text(self):
+        # notify() runs omarchy-notification-send, i.e. busctl with the text as arguments
+        service = (UI.parent / "Service.qml").read_text()
+        bar = (UI.parent / "BarWidget.qml").read_text()
+        for qml, text in (("Service.qml", service), ("BarWidget.qml", bar)):
+            for args in calls(text, "notify"):
+                if args.startswith("glyph"):
+                    continue                    # the definition
+                self.assertNotRegex(args, PRIVATE, f"{qml}: notify({args})")
+        totals = bar[bar.index("function showTotals"):]
+        totals = totals[:totals.index("\n  }\n")]
+        code = "\n".join(line.split("//")[0] for line in totals.splitlines())
+        self.assertNotRegex(code, PRIVATE)
+
+
 if __name__ == "__main__":
     unittest.main()

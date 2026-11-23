@@ -207,7 +207,7 @@ Item {
                         description: root.running.description || "(no description)",
                         projectName: root.running.projectName || "", projectColor: root.running.projectColor || "" }
     notify("󰒲", (reason === "suspend" ? "Suspended " : "Away ") + minutes + " min",
-           "while tracking " + root.idlePrompt.description + (root.idlePrompt.projectName ? " · " + root.idlePrompt.projectName : ""))
+           "A timer kept running. Keep or discard the time in the panel.")
     summonPanel()
   }
 
@@ -217,8 +217,10 @@ Item {
   }
 
   function notify(glyph, title, body) {
-    // Title and body can contain text from the API; escape it so the daemon's
-    // markup support can't turn it into links, images or formatting.
+    // Notifications go out as omarchy-notification-send/busctl arguments, which
+    // any local account can read in /proc/<pid>/cmdline: never pass entry
+    // descriptions, project, client or tag names here, only times and totals.
+    // Escape anyway so the daemon's markup support can't format the text.
     Util.execArgv(["omarchy-notification-send", "-g", glyph, "--app-name", "Toggl Track",
                    Model.escapeMarkup(title), Model.escapeMarkup(body)])
   }
