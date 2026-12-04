@@ -35,7 +35,7 @@ class QueueTests(unittest.TestCase):
     def set_pending(self, ops):
         with self.store.locked():
             state = self.store.load()
-            state["pending"] = ops
+            state["pending"] = [{**op, "accountId": ME["id"]} for op in ops]
             self.store.save(state)
 
     def pending(self):
@@ -143,7 +143,7 @@ class QueueTests(unittest.TestCase):
             state = self.store.load()
             state["entries"] = [{"id": 42, "wid": 7, "description": "orig", "start": "2026-09-26T09:00:00Z",
                                  "stop": "2026-09-26T10:00:00Z", "seconds": 3600, "tags": []}]
-            state["pending"] = [{"op": "update", "wid": 7, "id": 42, "body": {"description": "A"}}]
+            state["pending"] = [{"op": "update", "accountId": ME["id"], "wid": 7, "id": 42, "body": {"description": "A"}}]
             self.store.save(state)
         self.engine.update(42, {"description": "B"})     # queue still blocked -> B queues behind A
         self.assertEqual([op["body"]["description"] for op in self.pending()], ["A", "B"])

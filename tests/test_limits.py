@@ -218,7 +218,7 @@ class LocalInputLimits(unittest.TestCase):
         engine.sync(force=True)
         with store.locked():
             state = store.load()
-            state["pending"] = [{"op": "delete", "wid": 7, "id": i} for i in range(MAX_PENDING)]
+            state["pending"] = [{"op": "delete", "accountId": ME["id"], "wid": 7, "id": i} for i in range(MAX_PENDING)]
             store.save(state)
         opener.offline = True
         with self.assertRaises(NetError):
@@ -354,7 +354,7 @@ class RunBudget(unittest.TestCase):
         engine.sync(force=True)
         with store.locked():
             state = store.load()
-            state["pending"] = [{"op": "delete", "wid": 7, "id": i + 1} for i in range(MAX_REPLAY + 30)]
+            state["pending"] = [{"op": "delete", "accountId": ME["id"], "wid": 7, "id": i + 1} for i in range(MAX_REPLAY + 30)]
             store.save(state)
         engine.sync(force=True)
         deletes = [r for r in opener.requests if r[0] == "DELETE"]
@@ -450,6 +450,7 @@ class ReplayContinuity(unittest.TestCase):
                   "body": {"description": "Offline", "start": "2026-09-26T10:00:00Z", "duration": -1}}]
                 + [{"op": "delete", "wid": 7, "id": 1000 + i} for i in range(filler)]
                 + [{"op": "update", "wid": 7, "id": -5, "body": {"description": "Renamed"}}])
+            state["pending"] = [{**op, "accountId": ME["id"]} for op in state["pending"]]
             self.store.save(state)
 
     def test_update_survives_the_per_sync_cap(self):

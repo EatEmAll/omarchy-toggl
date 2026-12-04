@@ -46,6 +46,14 @@ def empty_state() -> dict[str, Any]:
     }
 
 
+def clear_account(state: dict[str, Any]) -> None:
+    """Clear account-owned cache and workspace selection, preserving UI preferences."""
+    config = {**(state.get("config") or {}), "workspaceId": None}
+    state.clear()
+    state.update(empty_state())
+    state["config"] = config
+
+
 class Store:
     def __init__(self, directory: Path | None = None):
         self.dir = Path(directory) if directory else cache_dir()

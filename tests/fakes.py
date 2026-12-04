@@ -92,7 +92,7 @@ def isolated_env():
     stub_dir.mkdir()
     log = base / "secret-tool.log"
     stub = stub_dir / "secret-tool"
-    stub.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\nexit 1\n')
+    stub.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n[ "$1" = clear ] && exit 0\nexit 1\n')
     stub.chmod(0o755)
     env = {**os.environ, "XDG_CACHE_HOME": str(base / "cache"), "XDG_CONFIG_HOME": str(base / "config"),
            "PATH": f"{stub_dir}:{os.environ.get('PATH', '')}"}
@@ -109,6 +109,7 @@ def make_engine(opener, clock=lambda: NOW):
 
 
 ME = {
+    "id": 101,
     "fullname": "Test User", "email": "user@example.com", "timezone": "Europe/Berlin", "beginning_of_week": 1,
     "default_workspace_id": 7,
     "workspaces": [{"id": 7, "name": "Personal"}],

@@ -248,9 +248,10 @@ plugin stays within it:
 ## Privacy and security
 
 - **The token.** Your API token is stored in the system keyring
-  (`secret-tool`, service `omarchy-toggl`). If there is no keyring, it goes to
+  (`secret-tool`, service `omarchy-toggl`). If the keyring is unavailable, it goes to
   `~/.config/omarchy-toggl/token` with mode 0600; the plugin refuses a token
-  file readable by other users.
+  file readable by other users. A saved fallback takes precedence over a stale
+  keyring token after a failed keyring store.
 - **Where the token never goes.** It is never written to
   `~/.config/omarchy/shell.json`, which every bar plugin can read. It is never
   held in the shell's QML scene or passed on a command line. The panel pipes it
@@ -282,7 +283,19 @@ plugin stays within it:
   (`/proc/<pid>/cmdline`), so nothing private goes on one: the shell sends CLI
   arguments and the token on stdin (`toggl.py --argv-stdin`), copies through
   `wl-copy`'s stdin, and notifications carry only times and totals.
-- **Signing out.** `omarchy-toggl auth logout` removes the token and clears the cache.
+- **Signing out.** `omarchy-toggl auth logout` blocks further token access and
+  clears the account cache. A persistent marker in `~/.config/omarchy-toggl/signed-out`
+  blocks keyring, file and `TOGGL_API_TOKEN` credentials until an explicit
+  `auth login`. Token-removal failures are reported with a nonzero exit status
+  while access stays blocked. Unsynced changes require syncing first or an
+  explicit `auth logout --discard-pending`.
+- **Account ownership.** Offline writes carry their verified Toggl user ID.
+  Changed credentials are verified before replay, reads or mutations, and an
+  account change clears previous cached entries, aliases and workspace selection.
+  Queued writes for another account are preserved until that account signs in.
+  Older queues without a verified owner are preserved and blocked from upload.
+  Review them locally with `omarchy-toggl status` before explicitly discarding
+  them with `auth logout --discard-pending`.
 
 Like every Omarchy shell plugin, this runs unsandboxed inside `omarchy-shell`,
 so review the code before installing.

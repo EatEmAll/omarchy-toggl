@@ -25,6 +25,7 @@ Untrusted-input rules (all in :meth:`Api.request`):
 from __future__ import annotations
 
 import base64
+import hashlib
 import http.client
 import contextlib
 import json
@@ -159,6 +160,7 @@ class Api:
     def __init__(self, token: str, opener: Callable[..., Any] | None = None,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time):
         self._auth = "Basic " + base64.b64encode(f"{token}:api_token".encode()).decode()
+        self.credential_id = hashlib.sha256(token.encode()).hexdigest()
         self._open = opener or _OPENER.open
         self._sleep = sleep
         self._clock = clock

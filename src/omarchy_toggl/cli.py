@@ -18,9 +18,9 @@ from typing import Any
 
 from . import __version__
 from .api import Api, ApiError
-from .parse import ParseError, parse
+from .parse import ParseError
 from .stats import hms
-from .store import Store
+from .store import Store, clear_account
 from .sync import Engine, UsageError
 from .timeutil import parse_when, parse_iso, now_utc, to_api
 from .token import MAX_TOKEN, TokenError, clear_token, get_token, set_token, token_file
@@ -222,22 +222,15 @@ def _dispatch(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
     if cmd == "range":
         return _ok(engine.fetch_range(args.first, args.last, force=args.force), as_text)
     if cmd == "start":
-        with engine.store.locked():
-            projects = engine.store.load().get("projects") or []
-        quick = parse(" ".join(args.words), projects)
         project_set, project_id = _project_arg(args.project)
-        tags = quick.tags + [t for t in args.tag if t not in quick.tags]
         at = parse_when(args.at) if args.at else None
-        return _ok(engine.start(quick.description, project_id if project_set else quick.project_id,
-                                tags, bool(args.billable or quick.billable), at), as_text)
+        return _ok(engine.start("", project_id, args.tag, args.billable, at,
+                                words=" ".join(args.words), project_set=project_set), as_text)
     if cmd == "add":
-        with engine.store.locked():
-            projects = engine.store.load().get("projects") or []
-        quick = parse(" ".join(args.words), projects)
         project_set, project_id = _project_arg(args.project)
-        tags = quick.tags + [t for t in args.tag if t not in quick.tags]
-        return _ok(engine.add(quick.description, project_id if project_set else quick.project_id, tags,
-                              bool(args.billable or quick.billable), parse_when(args.start), parse_when(args.stop)),
+        return _ok(engine.add("", project_id, args.tag, args.billable,
+                              parse_when(args.start), parse_when(args.stop), words=" ".join(args.words),
+                              project_set=project_set),
                    as_text)
     if cmd == "stop":
         return _ok(engine.stop(parse_when(args.at) if args.at else None), as_text)
@@ -296,23 +289,29 @@ def _dispatch(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
 def _auth(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
     if args.action == "logout":
         with engine.store.locked():
-            queued = len(engine.store.load().get("pending") or [])
-        if queued and not args.discard_pending:
-            raise UsageError(f"{queued} offline change(s) are not synced yet; sync first, "
-                             "or sign out with --discard-pending to throw them away")
-        clear_token()
-        with engine.store.locked():
             state = engine.store.load()
-            state["auth"] = {"ok": False, "source": None, "user": None, "workspaceId": None, "workspaces": []}
-            state.update({"running": None, "entries": [], "ranges": {}, "projects": [], "tags": [],
-                          "stats": {}, "pending": [], "lastSyncAt": None, "lastMetaSyncAt": None,
-                          "error": None, "dropped": [], "idAliases": {}})
+            queued = len(state.get("pending") or [])
+            if queued and not args.discard_pending:
+                raise UsageError(f"{queued} offline change(s) are not synced yet; sync first, "
+                                 "or sign out with --discard-pending to throw them away")
+            cleanup_error = None
+            try:
+                clear_token()
+            except TokenError as exc:
+                cleanup_error = exc
+            clear_account(state)
+            if cleanup_error:
+                state["error"] = {"kind": "auth", "message": str(cleanup_error)}
             engine.store.save(state)
+            engine._api = None
+            if cleanup_error:
+                raise cleanup_error
         return _ok({"state": state}, as_text, "signed out")
     if args.action == "status":
-        token, source = get_token()
-        api = Api(token)
-        me = api.me()
+        with engine.store.locked():
+            token, source = get_token()
+            api = Api(token)
+            me = api.me()
         text = f"signed in as {me.get('fullname')} <{me.get('email')}> (token in {source})"
         _emit({"ok": True, "source": source, "user": {"fullname": me.get("fullname"), "email": me.get("email")}},
               text, as_text)
@@ -324,9 +323,18 @@ def _auth(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
         token = line.strip()
     else:
         token = getpass.getpass("Toggl API token (track.toggl.com/profile): ").strip()
-    Api(token).me()  # validate before storing; raises AuthError on a bad token
-    source = set_token(token)
-    engine._api = None
+    def login(state: dict[str, Any]) -> str:
+        api = Api(token)
+        me = api.me(related=True)
+        # Validate both the credential and queue ownership before replacing
+        # the active credential. Login never replays another account's work.
+        engine._check_account(state, me.get("id"))
+        source = set_token(token)
+        engine._api, engine._source = api, source
+        engine._fetch_meta(state, me)
+        return source
+
+    _, source = engine.transaction(login)
     out = engine.sync(force=True, meta=True)
     return _ok(out, as_text, f"signed in (token stored in {source})")
 

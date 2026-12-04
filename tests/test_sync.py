@@ -46,7 +46,8 @@ class SyncTests(unittest.TestCase):
         engine, store = make_engine(opener)
         with store.locked():
             state = store.load()
-            state["auth"] = {"ok": True, "workspaceId": 7}
+            state["auth"] = {"ok": True, "workspaceId": 7, "user": {"id": ME["id"]},
+                             "credentialId": engine.api().credential_id}
             state["quota"] = {"user": {"remaining": 2, "resetsAt": int(time.time()) + 600}}
             store.save(state)
         out = engine.sync(force=True)

@@ -19,7 +19,8 @@ from typing import Any, Callable
 
 from . import stats as stats_mod
 from .api import Api, ApiError, AuthError, Conflict, NetError, NotFound, QuotaError, RateError
-from .store import Store, remember_range
+from .parse import parse
+from .store import Store, clear_account, remember_range
 from .timeutil import local_tz, now_utc, parse_iso, to_api
 from .token import TokenError, get_token
 
@@ -301,8 +302,29 @@ class Engine:
             return state, result
 
     # -- metadata
-    def _fetch_meta(self, state: dict[str, Any]) -> None:
-        me = self.api().me(related=True) or {}
+    def _check_account(self, state: dict[str, Any], account_id: Any) -> None:
+        if _id(account_id) is None or account_id <= 0:
+            raise AuthError("Toggl did not return a valid account identity")
+        for op in state.get("pending") or []:
+            owner = _id(op.get("accountId"))
+            if owner is None:
+                raise UsageError("offline changes have no verified account owner. They were preserved. "
+                                 "review them before signing out with --discard-pending")
+            if owner != account_id:
+                raise UsageError("offline changes belong to another Toggl account. Sign in to that account "
+                                 "to sync them, or sign out with --discard-pending")
+
+    def _fetch_meta(self, state: dict[str, Any], me: dict[str, Any] | None = None) -> None:
+        me = self.api().me(related=True) if me is None else me
+        account_id = me.get("id")
+        self._check_account(state, account_id)
+        previous_id = ((state.get("auth") or {}).get("user") or {}).get("id")
+        if previous_id != account_id:
+            # Pending ownership was checked before touching any previous data.
+            # Matching scoped changes can survive a missing legacy auth record.
+            pending = state.get("pending") or []
+            clear_account(state)
+            state["pending"] = pending
         cfg_wid = (state.get("config") or {}).get("workspaceId")
         workspaces = [{"id": w["id"], "name": _text(w.get("name"), MAX_NAME) or ""}
                       for w in _dicts(me.get("workspaces")) if _id(w.get("id")) is not None]
@@ -312,7 +334,9 @@ class Engine:
         state["auth"] = {
             "ok": True,
             "source": self._source,
+            "credentialId": self.api().credential_id,
             "user": {
+                "id": account_id,
                 "fullname": _text(me.get("fullname"), MAX_NAME),
                 "email": _text(me.get("email"), MAX_NAME),
                 "timezone": _text(me.get("timezone"), 64),
@@ -448,16 +472,31 @@ class Engine:
         return self._guarded(run, drain=False)
 
     # -- mutations
+    def _input(self, state: dict[str, Any], description: str, project_id: int | None,
+               tags: list[str] | None, billable: bool, words: str | None,
+               project_set: bool) -> tuple[str, int | None, list[str], bool]:
+        if words is not None:
+            quick = parse(words, state.get("projects") or [])
+            description = quick.description
+            project_id = project_id if project_set else quick.project_id
+            tags = quick.tags + [t for t in tags or [] if t not in quick.tags]
+            billable = bool(billable or quick.billable)
+        check_text(description, tags)
+        return description, project_id, tags or [], billable
+
     def start(self, description: str = "", project_id: int | None = None, tags: list[str] | None = None,
-              billable: bool = False, at: datetime | None = None) -> dict[str, Any]:
+              billable: bool = False, at: datetime | None = None, *, words: str | None = None,
+              project_set: bool = False) -> dict[str, Any]:
         check_text(description, tags)
 
         def run(state: dict[str, Any]) -> dict[str, Any]:
+            desc, pid, entry_tags, billed = self._input(state, description, project_id, tags, billable,
+                                                       words, project_set)
             when = at or self.clock()
             if state.get("running"):
                 self._stop(state, at)
-            body = {"description": description or "", "project_id": project_id, "tags": tags or [],
-                    "billable": bool(billable), "start": to_api(when), "duration": -1}
+            body = {"description": desc or "", "project_id": pid, "tags": entry_tags,
+                    "billable": bool(billed), "start": to_api(when), "duration": -1}
             return self._create(state, body)
 
         return self._guarded(run)
@@ -491,16 +530,19 @@ class Engine:
                              else self._continue(state, None))
 
     def add(self, description: str, project_id: int | None, tags: list[str] | None, billable: bool,
-            start: datetime, stop: datetime) -> dict[str, Any]:
+            start: datetime, stop: datetime, *, words: str | None = None,
+            project_set: bool = False) -> dict[str, Any]:
         check_text(description, tags)
 
         def run(state: dict[str, Any]) -> dict[str, Any]:
+            desc, pid, entry_tags, billed = self._input(state, description, project_id, tags, billable,
+                                                       words, project_set)
             if stop <= start:
                 raise UsageError("stop must be after start")
             if stop > self.clock() + timedelta(minutes=1):
                 raise UsageError("stop time is in the future")
-            body = {"description": description or "", "project_id": project_id, "tags": tags or [],
-                    "billable": bool(billable), "start": to_api(start), "stop": to_api(stop),
+            body = {"description": desc or "", "project_id": pid, "tags": entry_tags,
+                    "billable": bool(billed), "start": to_api(start), "stop": to_api(stop),
                     "duration": int((stop - start).total_seconds())}
             return self._create(state, body)
 
@@ -586,6 +628,14 @@ class Engine:
     # -- mutation internals
     def _guarded(self, fn: Callable[[dict[str, Any]], Any], drain: bool = True) -> dict[str, Any]:
         def run(state: dict[str, Any]) -> Any:
+            # Resolve credentials inside the same lock as login/logout, even
+            # when this Engine has already made requests in an earlier run.
+            if self._api_factory is _default_api:
+                self._api = None
+            auth = state.get("auth") or {}
+            if auth.get("credentialId") != self.api().credential_id or not (auth.get("user") or {}).get("id"):
+                self._fetch_meta(state)
+            self._check_account(state, (state["auth"].get("user") or {}).get("id"))
             # Apply queued changes first so a new change never overtakes an
             # older queued one; if some stay queued, new ones queue behind them.
             # (sync and range fetches replay/drain on their own terms.)
@@ -622,7 +672,10 @@ class Engine:
     def _queue(self, state: dict[str, Any], op: dict[str, Any]) -> None:
         if len(state.get("pending") or []) >= MAX_PENDING:
             raise NetError(f"offline queue is full ({MAX_PENDING} changes); reconnect to sync first")
-        state["pending"] = (state.get("pending") or []) + [{**op, "queuedAt": self._stamp()}]
+        account_id = (state["auth"].get("user") or {}).get("id")
+        self._check_account(state, account_id)
+        state["pending"] = (state.get("pending") or []) + [
+            {**op, "accountId": account_id, "queuedAt": self._stamp()}]
         state["error"] = {"kind": "net", "message": "Offline; changes are queued", "at": self._stamp()}
 
     def _create(self, state: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
@@ -734,6 +787,7 @@ class Engine:
         * a queued running create followed by its queued stop is posted finished,
           so it can't stop a timer that is running on the server now.
         """
+        self._check_account(state, (state["auth"].get("user") or {}).get("id"))
         pending = _merge_stops(list(state.get("pending") or []))
         if not pending:
             state["pending"] = []
@@ -812,7 +866,8 @@ def _merge_stops(pending: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for j in range(i + 1, len(pending)):
                 later = pending[j]
                 lbody = later.get("body") or {}
-                if later.get("op") == "update" and later.get("id") == op["tempId"] and lbody.get("stop"):
+                if later.get("op") == "update" and later.get("id") == op["tempId"] and lbody.get("stop") \
+                        and later.get("accountId") == op.get("accountId") and later.get("wid") == op.get("wid"):
                     op = {**op, "body": {**body, "stop": lbody["stop"], "duration": lbody.get("duration")}}
                     rest = {k: v for k, v in lbody.items() if k not in ("stop", "duration")}
                     if rest:
