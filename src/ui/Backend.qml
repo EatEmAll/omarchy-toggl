@@ -38,6 +38,8 @@ Item {
     if (current || queue.length === 0 || !cliPath) return
     current = queue[0]
     queue = queue.slice(1)
+    collector.started = false
+    collector.startFailed = false
     collector.exited = false
     collector.outDone = false
     collector.errDone = false
@@ -49,12 +51,24 @@ Item {
     current.input = JSON.stringify(current.args) + "\n" + (current.stdin !== null ? current.stdin + "\n" : "")
     current.stdin = null
     proc.stdinEnabled = true
+    // Run under `timeout -k 5` so the entire process group (sh, python3 and
+    // head) is terminated on timeout instead of leaving python3 running.
     // stdout and stderr each pass through `head -c`, so the shell never
     // buffers more than maxOut / maxErr bytes whatever the CLI prints.
-    proc.command = ["sh", "-c", '{ python3 "$0" --argv-stdin 2>&1 1>&3 3>&- | head -c ' + (root.maxErr + 1) + ' >&2; } 3>&1 | head -c ' + (root.maxOut + 1),
+    var timeoutSec = Math.max(1, Math.ceil(root.watchdogMs / 1000))
+    proc.command = ["timeout", "-k", "5", String(timeoutSec), "sh", "-c",
+                    '{ python3 "$0" --argv-stdin 2>&1 1>&3 3>&- | head -c ' + (root.maxErr + 1) + ' >&2; } 3>&1 | head -c ' + (root.maxOut + 1),
                     root.cliPath]
     root.timedOut = false
     proc.running = true
+    if (!proc.running) {
+      collector.startFailed = true
+      collector.exited = true
+      collector.outDone = true
+      collector.errDone = true
+      Qt.callLater(finish)
+      return
+    }
     watchdog.restart()
   }
 
@@ -68,6 +82,7 @@ Item {
     if (!collector.exited || !collector.outDone || !collector.errDone || !current) return
     watchdog.stop()
     var job = current
+    var timedOut = root.timedOut || collector.code === 124
     var oversized = (out.data ? out.data.byteLength : 0) > root.maxOut || (errOut.data ? errOut.data.byteLength : 0) > root.maxErr
     var raw = oversized ? "" : String(out.text || "").trim()
     var lines = raw.split("\n")
@@ -77,7 +92,8 @@ Item {
     } catch (e) {
       var err = oversized ? [] : String(errOut.text || "").trim().split("\n")
       result = { ok: false, error: { kind: "backend", message: oversized ? "The backend returned too much output"
-                                     : root.timedOut ? "The backend took too long and was stopped"
+                                     : collector.startFailed ? "The backend failed to start"
+                                     : timedOut ? "The backend took too long and was stopped"
                                      : (err[err.length - 1] || ("backend exited with " + collector.code)),
                                      details: oversized ? "" : String(errOut.text || "") } }
     }
@@ -92,17 +108,26 @@ Item {
 
   Timer {
     id: watchdog
-    interval: root.watchdogMs
+    interval: root.watchdogMs + 10000
     repeat: false
     onTriggered: {
-      if (!proc.running) return
+      if (!root.current) return
       root.timedOut = true
-      proc.running = false          // Quickshell terminates the process; finish() then reports it
+      if (proc.running) {
+        proc.running = false          // Quickshell terminates timeout, which signals the process group
+      } else {
+        collector.exited = true
+        collector.outDone = true
+        collector.errDone = true
+        root.finish()
+      }
     }
   }
 
   QtObject {
     id: collector
+    property bool started: false
+    property bool startFailed: false
     property bool exited: false
     property bool outDone: false
     property bool errDone: false
@@ -122,11 +147,21 @@ Item {
       onStreamFinished: { collector.errDone = true; root.finish() }
     }
     onStarted: {
+      collector.started = true
       if (root.current) {
         write(root.current.input)
         root.current.input = ""
       }
       stdinEnabled = false
+    }
+    onRunningChanged: {
+      if (!running && root.current && !collector.started && !collector.exited) {
+        collector.startFailed = true
+        collector.exited = true
+        collector.outDone = true
+        collector.errDone = true
+        root.finish()
+      }
     }
     onExited: function(exitCode) {
       collector.code = exitCode

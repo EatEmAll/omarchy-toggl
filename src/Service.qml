@@ -42,6 +42,7 @@ Item {
 
   readonly property var running: snapshot ? snapshot.running : null
   readonly property bool signedIn: !!(snapshot && snapshot.auth && snapshot.auth.ok)
+  readonly property var accountId: snapshot && snapshot.auth && snapshot.auth.user && snapshot.auth.user.id !== undefined && snapshot.auth.user.id !== null ? snapshot.auth.user.id : null
   readonly property bool hasTokenError: !!(snapshot && snapshot.error && snapshot.error.kind === "auth")
   readonly property bool busy: backend.busy
   readonly property string busyCommand: backend.currentCommand
@@ -101,9 +102,19 @@ Item {
     errorClear.restart()
   }
 
+  readonly property var writeCommands: ({
+    start: true, add: true, stop: true, "continue": true, toggle: true,
+    duplicate: true, update: true, "delete": true, "idle-resolve": true,
+    "dismiss-dropped": true
+  })
+
   function call(args, cb, stdinText) {
-    backend.run(args, function(ok, result) {
-      if (!ok && args[0] !== "sync") root.reportError(ok, result)
+    var list = args.slice()
+    if (writeCommands[list[0]] && root.accountId !== null) {
+      list.splice(1, 0, "--account", String(root.accountId))
+    }
+    backend.run(list, function(ok, result) {
+      if (!ok && list[0] !== "sync") root.reportError(ok, result)
       if (cb) cb(ok, result)
     }, stdinText)
   }

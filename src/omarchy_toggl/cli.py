@@ -92,6 +92,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="print cached state (never touches the API)")
 
     s = sub.add_parser("start", help="start a timer; words accept @project #tag $")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("words", nargs="*")
     s.add_argument("--project", help="project id or 'none'")
     s.add_argument("--tag", action="append", default=[])
@@ -99,6 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--at", help="start time (14:02, -15m, ISO)")
 
     s = sub.add_parser("add", help="add a finished entry")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("words", nargs="*")
     s.add_argument("--start", required=True)
     s.add_argument("--stop", required=True)
@@ -107,17 +109,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--billable", action="store_true")
 
     s = sub.add_parser("stop")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("--at")
 
     s = sub.add_parser("continue")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("entry_id", nargs="?")
 
-    sub.add_parser("toggle", help="stop if running, else continue the last entry")
+    s = sub.add_parser("toggle", help="stop if running, else continue the last entry")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
 
     s = sub.add_parser("duplicate")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("entry_id")
 
     s = sub.add_parser("update")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("entry_id")
     s.add_argument("--description")
     s.add_argument("--project", help="project id or 'none'")
@@ -129,11 +136,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--stop")
 
     s = sub.add_parser("delete")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("entry_ids", nargs="+")
 
-    sub.add_parser("dismiss-dropped", help="clear the list of offline changes Toggl refused")
+    s = sub.add_parser("dismiss-dropped", help="clear the list of offline changes Toggl refused")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
 
     s = sub.add_parser("idle-resolve")
+    s.add_argument("--account", type=int, default=None, help=argparse.SUPPRESS)
     s.add_argument("--since", required=True)
     s.add_argument("--mode", choices=["keep", "discard", "discard-continue"], required=True)
     s.add_argument("--entry", help="id of the entry the idle prompt was raised for")
@@ -212,6 +222,8 @@ def _ok(out: dict[str, Any], as_text: bool, text: str | None = None) -> int:
 
 def _dispatch(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
     cmd = args.cmd
+    if getattr(args, "account", None) is not None:
+        engine.expected_account = args.account
     if cmd == "status":
         with engine.store.locked():
             state = engine.store.load()
@@ -265,6 +277,9 @@ def _dispatch(args: argparse.Namespace, engine: Engine, as_text: bool) -> int:
     if cmd == "dismiss-dropped":
         with engine.store.locked():
             state = engine.store.load()
+            uid = ((state.get("auth") or {}).get("user") or {}).get("id")
+            if engine.expected_account is not None and uid != engine.expected_account:
+                raise UsageError("signed-in account changed; action was cancelled")
             state["dropped"] = []
             engine.store.save(state)
         return _ok({"state": state}, as_text, "dismissed")

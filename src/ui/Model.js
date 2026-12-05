@@ -257,18 +257,20 @@ function entriesFor(state, fromKey, toKey, todayKey) {
   return { covered: false, entries: [] }
 }
 
-// Split an entry at local midnights: [{day, seconds}].
-function pieces(entry, nowMs) {
+// Split an entry at local midnights: [{day, seconds}], clamped to [fromKey, toKey] when given.
+function pieces(entry, nowMs, fromKey, toKey) {
   var start = isoMs(entry.start)
   var stop = entry.stop ? isoMs(entry.stop) : nowMs
   var out = []
   if (isNaN(start) || !(stop > start)) return out
-  var cursor = start
+  var cursor = fromKey ? Math.max(start, keyMs(fromKey)) : start
+  var limit = toKey ? Math.min(stop, keyMs(addDays(toKey, 1))) : stop
+  if (!(limit > cursor)) return out
   var guard = 0
-  while (cursor < stop && guard++ < 400) {
+  while (cursor < limit && guard++ < 400) {
     var key = dayKey(cursor)
     var next = keyMs(addDays(key, 1))
-    var end = Math.min(stop, next)
+    var end = Math.min(limit, next)
     out.push({ day: key, seconds: (end - cursor) / 1000 })
     cursor = end
   }
@@ -309,7 +311,7 @@ function rangeStats(entries, fromKey, toKey, nowMs, opts) {
   for (var e = 0; e < entries.length; e++) {
     var entry = entries[e]
     if (!matchesFilter(entry, opts.projectFilter, opts.query)) continue
-    var ps = pieces(entry, nowMs)
+    var ps = pieces(entry, nowMs, fromKey, toKey)
     var touched = false
     for (var p = 0; p < ps.length; p++) {
       var piece = ps[p]

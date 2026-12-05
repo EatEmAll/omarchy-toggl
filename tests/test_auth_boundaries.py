@@ -230,6 +230,27 @@ class AccountBoundaryTests(unittest.TestCase):
         self.assertEqual(len(self.store.load()["pending"]), 1)
         self.assertEqual(token.get_token()[0], "account-a")
 
+    def test_expected_account_blocks_queued_write_after_account_switch(self):
+        # Simulate a foreground write queued while Account A was active, then
+        # dispatched after Account B has signed in.
+        self.set_identity({**ME, "id": 202})
+        with mock.patch.object(cli, "Api", side_effect=self.api), mock.patch("sys.stdin", io.StringIO("account-b\n")):
+            code, out = run(["auth", "login", "--stdin"], self.engine)
+        self.assertEqual(code, 0, out)
+        self.opener.requests.clear()
+        code, out = run(["start", "--account", str(ME["id"]), "--", "Account A task"], self.engine)
+        self.assertEqual(code, 2, out)
+        self.assertIn("account changed", out["error"]["message"])
+        # No entry was created on Account B.
+        posts = [r for r in self.opener.requests if r[0] == "POST"]
+        self.assertEqual(posts, [])
+        self.assertIsNone(self.store.load()["running"])
+
+    def test_expected_account_allows_matching_account(self):
+        code, out = run(["start", "--account", str(ME["id"]), "--", "Account A task"], self.engine)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.store.load()["running"]["description"], "Account A task")
+
 
 if __name__ == "__main__":
     unittest.main()

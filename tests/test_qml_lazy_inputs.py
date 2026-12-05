@@ -86,6 +86,16 @@ class BoundedShellReads(unittest.TestCase):
         self.assertRegex(backend, r"var oversized = ")
         self.assertRegex(backend, r"raw = oversized \? \"\"")
 
+    def test_backend_kills_worker_process_group_and_handles_start_failure(self):
+        backend = src("Backend.qml")
+        self.assertIn('"timeout", "-k", "5"', backend)
+        self.assertIn("collector.startFailed = true", backend)
+        self.assertIn("onRunningChanged:", backend)
+
+    def test_service_binds_writes_to_originating_account(self):
+        service = (UI.parent / "Service.qml").read_text()
+        self.assertIn('list.splice(1, 0, "--account", String(root.accountId))', service)
+
     def test_field_logic_avoids_unsupported_regex(self):
         # Qt's V4 engine lacks Unicode property escapes; Deno would hide that.
         logic = src("FieldLogic.js")

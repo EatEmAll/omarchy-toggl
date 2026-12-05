@@ -14,34 +14,49 @@ from typing import Any, Iterable
 from .timeutil import day_start, local_tz, parse_iso, week_start
 
 
-def _pieces(entry: dict[str, Any], tz: tzinfo, now: datetime) -> Iterable[tuple[date, float]]:
+def _pieces(entry: dict[str, Any], tz: tzinfo, now: datetime,
+            window_start: datetime | None = None,
+            window_end: datetime | None = None) -> Iterable[tuple[date, float]]:
     start = parse_iso(entry.get("start"))
     stop = parse_iso(entry.get("stop")) or now
     if not start or stop <= start:
-        return []
-    out = []
+        return
     cursor = start.astimezone(tz)
     stop = stop.astimezone(tz)
+    if window_start is not None and cursor < window_start:
+        cursor = window_start
+    if window_end is not None and stop > window_end:
+        stop = window_end
+    if stop <= cursor:
+        return
     while cursor < stop:
-        next_midnight = day_start(cursor.date() + timedelta(days=1), tz)
-        end = min(stop, next_midnight)
-        out.append((cursor.date(), (end - cursor).total_seconds()))
+        cur_date = cursor.date()
+        if cur_date == date.max:
+            end = stop
+        else:
+            next_midnight = day_start(cur_date + timedelta(days=1), tz)
+            end = min(stop, next_midnight)
+        yield (cur_date, (end - cursor).total_seconds())
         cursor = end
-    return out
 
 
 def range_stats(entries: list[dict[str, Any]], first: date, last: date, tz: tzinfo | None = None,
                 now: datetime | None = None) -> dict[str, Any]:
     tz = tz or local_tz()
     now = now or datetime.now(tz)
+    if last < first:
+        return {"from": first.isoformat(), "to": last.isoformat(), "total": 0, "billable": 0,
+                "count": 0, "byDay": [], "byProject": []}
     days = [(first + timedelta(days=i)) for i in range((last - first).days + 1)]
+    window_start = day_start(first, tz)
+    window_end = day_start(last + timedelta(days=1), tz) if last < date.max else None
     by_day = {d: 0.0 for d in days}
     projects: "OrderedDict[Any, dict[str, Any]]" = OrderedDict()
     total = billable = 0.0
     count = 0
     for entry in entries:
         touched = False
-        for day, seconds in _pieces(entry, tz, now):
+        for day, seconds in _pieces(entry, tz, now, window_start, window_end):
             if day < first or day > last:
                 continue
             touched = True

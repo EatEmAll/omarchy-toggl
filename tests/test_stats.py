@@ -42,6 +42,18 @@ class StatsTests(unittest.TestCase):
         s = range_stats([e("2026-09-26T08:00:00Z", "2026-09-26T09:00:00Z")], date(2026, 9, 26), date(2026, 9, 26), UTC, NOW)
         self.assertEqual(s["count"], 1)
 
+    def test_wide_span_entry_is_clamped_to_window(self):
+        entries = [
+            e("1900-01-01T00:00:00Z", "2100-12-31T23:59:59Z", 1, "Ancient"),
+            e("0001-01-01T00:00:00Z", "1999-12-31T23:59:59Z", 2, "Outside"),
+        ]
+        s = compute(entries, 1, today=date(2026, 9, 26), tz=UTC, now=NOW)
+        self.assertEqual(s["today"]["total"], 86400)
+        self.assertEqual(s["today"]["count"], 1)
+        self.assertEqual(s["week"]["total"], 7 * 86400)
+        self.assertEqual(s["week"]["count"], 1)
+        self.assertEqual([p["name"] for p in s["week"]["byProject"]], ["Ancient"])
+
 
 if __name__ == "__main__":
     unittest.main()

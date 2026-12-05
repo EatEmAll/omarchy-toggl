@@ -236,12 +236,13 @@ def _error(exc: Exception, at: str) -> dict[str, Any]:
 
 class Engine:
     def __init__(self, store: Store | None = None, api_factory: Callable[[], tuple[Api, str]] | None = None,
-                 clock: Callable[[], datetime] = now_utc):
+                 clock: Callable[[], datetime] = now_utc, expected_account: int | None = None):
         self.store = store or Store()
         self._api_factory = api_factory or _default_api
         self._api: Api | None = None
         self._source: str | None = None
         self.clock = clock
+        self.expected_account = expected_account
 
     # -- plumbing
     def api(self) -> Api:
@@ -635,7 +636,10 @@ class Engine:
             auth = state.get("auth") or {}
             if auth.get("credentialId") != self.api().credential_id or not (auth.get("user") or {}).get("id"):
                 self._fetch_meta(state)
-            self._check_account(state, (state["auth"].get("user") or {}).get("id"))
+            uid = (state["auth"].get("user") or {}).get("id")
+            if self.expected_account is not None and uid != self.expected_account:
+                raise UsageError("signed-in account changed; action was cancelled")
+            self._check_account(state, uid)
             # Apply queued changes first so a new change never overtakes an
             # older queued one; if some stay queued, new ones queue behind them.
             # (sync and range fetches replay/drain on their own terms.)
