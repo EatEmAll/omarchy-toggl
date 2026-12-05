@@ -110,13 +110,20 @@ Item {
 
   function call(args, cb, stdinText) {
     var list = args.slice()
-    if (writeCommands[list[0]] && root.accountId !== null) {
+    if (writeCommands[list[0]]) {
+      if (!root.signedIn || root.accountId === null) {
+        var result = { ok: false, error: { kind: "auth", message: "Account state is not loaded; sign in or sync before modifying timers." } }
+        root.reportError(false, result)
+        if (cb) cb(false, result)
+        return false
+      }
       list.splice(1, 0, "--account", String(root.accountId))
     }
     backend.run(list, function(ok, result) {
       if (!ok && list[0] !== "sync") root.reportError(ok, result)
       if (cb) cb(ok, result)
     }, stdinText)
+    return true
   }
 
   function refresh(force, meta) { call(syncArgs(force, meta)) }
@@ -137,14 +144,14 @@ Item {
     if (extra.at) args.push("--at", String(extra.at))
     args.push("--")
     if (text && String(text).trim()) args.push(String(text).trim())
-    call(args, cb)
+    return call(args, cb)
   }
-  function stop(atIso, cb) { call(atIso ? ["stop", "--at", atIso] : ["stop"], cb) }
-  function toggle(cb) { call(["toggle"], cb) }
-  function continueEntry(id, cb) { call(id === undefined || id === null ? ["continue"] : ["continue", String(id)], cb) }
-  function duplicate(id, cb) { call(["duplicate", String(id)], cb) }
-  function remove(ids, cb) { call(["delete"].concat(ids.map(function(x) { return String(x) })), cb) }
-  function fetchRange(fromKey, toKey, cb) { call(["range", "--from", fromKey, "--to", toKey], cb) }
+  function stop(atIso, cb) { return call(atIso ? ["stop", "--at", atIso] : ["stop"], cb) }
+  function toggle(cb) { return call(["toggle"], cb) }
+  function continueEntry(id, cb) { return call(id === undefined || id === null ? ["continue"] : ["continue", String(id)], cb) }
+  function duplicate(id, cb) { return call(["duplicate", String(id)], cb) }
+  function remove(ids, cb) { return call(["delete"].concat(ids.map(function(x) { return String(x) })), cb) }
+  function fetchRange(fromKey, toKey, cb) { return call(["range", "--from", fromKey, "--to", toKey], cb) }
 
   // fields: {description, projectId (null = none), tags [], billable, start, stop (ISO)}
   function update(id, fields, cb) {
@@ -378,10 +385,10 @@ Item {
   IpcHandler {
     target: "omarchy-toggl"
 
-    function toggle(): string { root.toggle(); return "ok" }
-    function start(text: string): string { root.start(text); return "ok" }
-    function stop(): string { root.stop(); return "ok" }
-    function continueLast(): string { root.continueEntry(null); return "ok" }
+    function toggle(): string { return root.toggle() ? "ok" : "error" }
+    function start(text: string): string { return root.start(text) ? "ok" : "error" }
+    function stop(): string { return root.stop() ? "ok" : "error" }
+    function continueLast(): string { return root.continueEntry(null) ? "ok" : "error" }
     function sync(): string { root.refresh(true); return "ok" }
     function quick(): string {
       root.quickFocusPending = true

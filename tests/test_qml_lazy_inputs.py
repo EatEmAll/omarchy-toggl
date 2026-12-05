@@ -94,7 +94,9 @@ class BoundedShellReads(unittest.TestCase):
 
     def test_service_binds_writes_to_originating_account(self):
         service = (UI.parent / "Service.qml").read_text()
+        self.assertIn("if (!root.signedIn || root.accountId === null)", service)
         self.assertIn('list.splice(1, 0, "--account", String(root.accountId))', service)
+        self.assertIn('function toggle(): string { return root.toggle() ? "ok" : "error" }', service)
 
     def test_field_logic_avoids_unsupported_regex(self):
         # Qt's V4 engine lacks Unicode property escapes; Deno would hide that.
